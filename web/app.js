@@ -54,22 +54,98 @@ function light() {
   view?.light(night);
 }
 let level = 0;
+const feeds = ["mac", "cloud", "codex"];
+let enabled = new Set(
+  (localStorage.studioFeeds ?? feeds.join(","))
+    .split(",")
+    .filter((k) => feeds.includes(k)),
+);
+function floors() {
+  const pages = [[]],
+    count = [0, 0];
+  for (const r of data.agents) {
+    const zone = +(r.state === "idle"),
+      n = Math.floor(count[zone]++ / 6);
+    (pages[n] ??= []).push(r);
+  }
+  return pages;
+}
 function layout() {
-  const rows = data.agents,
-    levels = Math.max(1, Math.ceil(rows.length / 9));
+  const pages = floors();
   level = selection
-    ? Math.floor(rows.findIndex((a) => a.id === selection) / 9)
-    : Math.max(0, Math.min(level, levels - 1));
-  $("#floors").hidden = levels === 1;
-  $("#level").textContent = `${level + 1} / ${levels}`;
-  view?.sync(rows.slice(level * 9, level * 9 + 9), selection);
+    ? Math.max(
+        0,
+        pages.findIndex((page) => page.some((r) => r.id === selection)),
+      )
+    : Math.min(level, pages.length - 1);
+  $("#floors").hidden = pages.length === 1;
+  $("#level").textContent = `${level + 1} / ${pages.length}`;
+  view?.sync(pages[level], selection);
+}
+function work(r) {
+  return r.state === "working"
+    ? [r.task || "Task title unavailable", r.action].filter(Boolean).join(" · ")
+    : r.state === "idle"
+      ? "In the lounge"
+      : "";
+}
+function toggle(key) {
+  if (enabled.has(key)) enabled.delete(key);
+  else enabled.add(key);
+  localStorage.studioFeeds = [...enabled].join(",");
+  data.agents = data.agents.filter((r) => enabled.has(r.source));
+  lastKey = "";
+  level = 0;
+  render();
+  refresh(true);
+}
+function sourceControls() {
+  const details = $("#details");
+  const ids = data.sources.map((s) => s.id).join();
+  if (details.dataset.keys !== ids) {
+    details.replaceChildren();
+    details.dataset.keys = ids;
+    for (const s of data.sources) {
+      const feed = el("div", "feed"),
+        h = el("div", "line");
+      h.append(el("b", "", s.name), el("small"));
+      if (feeds.includes(s.id)) {
+        const b = el("button", "switch");
+        b.dataset.feed = s.id;
+        b.setAttribute("role", "switch");
+        b.setAttribute("aria-label", s.name);
+        b.onclick = () => toggle(s.id);
+        h.append(b);
+      }
+      feed.append(h, el("p"));
+      details.append(feed);
+    }
+  }
+  data.sources.forEach((s, i) => {
+    const feed = details.children[i],
+      b = feed.querySelector("button"),
+      label = feed.querySelector("small"),
+      on = !b || enabled.has(s.id);
+    if (b) b.setAttribute("aria-checked", on);
+    label.className = label.textContent = !on
+      ? "off"
+      : s.status === "off"
+        ? "connecting"
+        : s.status;
+    feed.querySelector("p").textContent = !on
+      ? "Paused in this browser."
+      : s.status === "off"
+        ? "Checking connection…"
+        : s.detail;
+  });
+  $("#feeds").classList.toggle("limited", enabled.size !== feeds.length);
 }
 for (const [id, d] of [
   ["back", -1],
   ["forward", 1],
 ])
   $("#" + id).onclick = () => {
-    const count = Math.ceil(data.agents.length / 9);
+    const count = floors().length;
     level = (level + count + d) % count;
     pick(null);
   };
@@ -96,6 +172,7 @@ function renderSelection() {
   const parent = data.agents.find((a) => a.id === r.parent);
   panel.replaceChildren(
     h,
+    ...(work(r) ? [el("p", "topic", work(r))] : []),
     el("p", "", r.detail),
     el(
       "p",
@@ -117,17 +194,11 @@ function render() {
   $("#summary").textContent =
     `${n} working · ${rows.filter((r) => !!r.parent).length} subagent${rows.filter((r) => !!r.parent).length === 1 ? "" : "s"}`;
   $("#count").textContent = rows.length;
-  const details = $("#details");
-  details.replaceChildren();
+  sourceControls();
   const list = $("#list"),
     scroll = list.scrollTop;
   list.replaceChildren();
   for (const s of data.sources) {
-    const feed = el("div", "feed"),
-      h = el("div", "line");
-    h.append(el("b", "", s.name), el("small", s.status, s.status));
-    feed.append(h, el("p", "", s.detail));
-    details.append(feed);
     const group = rows.filter(
       (r) =>
         r.source === s.id &&
@@ -140,14 +211,19 @@ function render() {
       const b = el("button", "person " + r.state + (r.parent ? " child" : ""));
       b.dataset.id = r.id;
       b.onclick = () => pick(r.id);
-      b.title = r.name + " · " + r.detail;
+      b.title = r.name + " · " + (work(r) || r.detail);
       let span = el(
         "span",
         "state",
         r.state[0].toUpperCase() + r.state.slice(1),
       );
       span.prepend(el("i", "dot"));
-      b.append(avatar(r.color), el("b", "", r.name), span);
+      const copy = el("span", "copy"),
+        line = el("span", "nameLine");
+      line.append(el("b", "", r.name), span);
+      copy.append(line);
+      if (work(r)) copy.append(el("span", "task", work(r)));
+      b.append(avatar(r.color), copy);
       list.append(b);
     }
   }
@@ -155,12 +231,14 @@ function render() {
     list.append(
       el(
         "p",
-        "",
-        filter === "all"
-          ? "No desks found. Check Sources."
-          : filter === "child"
-            ? "No subagents detected."
-            : "No active work detected.",
+        "empty",
+        !enabled.size
+          ? "All sources are off. Open Sources to turn one on."
+          : filter === "all"
+            ? "No desks found. Check Sources."
+            : filter === "child"
+              ? "No subagents detected."
+              : "No active work detected.",
       ),
     );
   list.scrollTop = scroll;
@@ -179,18 +257,29 @@ function clock() {
     ? "Updated " + Math.max(0, Math.round(now / 1000 - data.at)) + "s ago"
     : "Waiting for local service";
 }
-let pending = false;
-async function refresh() {
-  if (pending) return;
-  pending = true;
+let pending = null;
+async function refresh(force = false) {
+  if (pending && !force) return;
+  pending?.abort();
+  const request = (pending = new AbortController());
+  const timer = setTimeout(() => request.abort(), 11000);
   try {
     const res = await fetch("/api/status", {
-      headers: { "X-Studio": "1" },
-      signal: AbortSignal.timeout(11000),
+      headers: {
+        "X-Studio": "1",
+        "X-Studio-Sources": [...enabled].join(",") || "none",
+      },
+      signal: request.signal,
     });
     if (!res.ok) throw Error();
     const next = await res.json();
-    next.agents.forEach((a, i) => (a.color = palette[i % palette.length]));
+    if (request !== pending) return;
+    next.agents = next.agents.filter((r) => enabled.has(r.source));
+    next.agents.forEach((a) => {
+      let hash = 0;
+      for (const ch of a.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+      a.color = palette[hash % palette.length];
+    });
     const key = JSON.stringify([next.agents, next.sources]);
     data = next;
     if (offline || key !== lastKey) {
@@ -199,11 +288,12 @@ async function refresh() {
     }
     offline = false;
     $("#live").className = "";
-    $("#live").textContent = "Live";
+    $("#live").textContent = enabled.size ? "Live" : "Paused";
     $("#feeds").title = data.sources
       .map((s) => s.name + ": " + s.status)
       .join(" · ");
   } catch (e) {
+    if (request !== pending) return;
     console.error(e);
     $("#live").className = "err";
     $("#live").textContent = "Disconnected";
@@ -215,7 +305,8 @@ async function refresh() {
     data.sources.forEach((s) => (s.status = "offline"));
     render();
   } finally {
-    pending = false;
+    clearTimeout(timer);
+    if (request === pending) pending = null;
     clock();
   }
 }
@@ -256,6 +347,16 @@ async function init() {
         render();
       }),
   );
+  window.addEventListener("storage", (e) => {
+    if (e.key === "studioFeeds") {
+      enabled = new Set(
+        (e.newValue ?? feeds.join(","))
+          .split(",")
+          .filter((k) => feeds.includes(k)),
+      );
+      refresh(true);
+    }
+  });
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !$("dialog").open) pick(null);
   });

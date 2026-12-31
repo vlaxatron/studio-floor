@@ -37,7 +37,8 @@ const proto = Function(
                   {
                     profile: "default",
                     source: "local",
-                    title: "SECRET",
+                    title: "Build the landing page",
+                    preview: "SECRET",
                     last_active: Date.now() / 1000,
                   },
                   {
@@ -45,7 +46,7 @@ const proto = Function(
                     source: "subagent",
                     last_active: Date.now() / 1000,
                     id: "child",
-                    title: "SECRET",
+                    title: "Fix colors token=SECRET",
                   },
                 ],
               },
@@ -67,3 +68,5 @@ assert(!data.includes("SECRET"));
 assert.equal(JSON.parse(data).rows.length, 2);
 assert.equal(JSON.parse(data).rows[1].parent, JSON.parse(data).rows[0].id);
 assert.equal(JSON.parse(data).children, true);
+assert.equal(JSON.parse(data).rows[0].task, "Build the landing page");
+assert.ok(JSON.parse(data).rows[1].task.startsWith("Fix colors"));

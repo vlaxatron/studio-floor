@@ -3,6 +3,43 @@ from pathlib import Path
 
 
 class Check(unittest.TestCase):
+    def test_project(self):
+        import studio as s
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home / "SampleProject/.git").mkdir(parents=True)
+            with sqlite3.connect(home / "state.db") as db:
+                db.executescript("""create table sessions(id,source,turn_started_at,last_activity_at,ended_at,parent_session_id,title);
+                insert into sessions values ('a','local',1000,1010,null,null,'Bot Chat');
+                create table messages(id integer primary key,role,session_id,tool_calls,tool_name,timestamp);""")
+                db.execute(
+                    "insert into messages values(1,'assistant','a',?,null,1005)",
+                    ("cd ~/SampleProject && echo SECRET",),
+                )
+                db.execute(
+                    "insert into messages values(2,'tool','a',null,'patch',1008)"
+                )
+            with patch.object(Path, "home", return_value=home):
+                row = s.profile(home, "default", True, 1010)[0]
+            self.assertEqual(row["task"], "SampleProject")
+            self.assertEqual(row["action"], "Editing files")
+            self.assertNotIn("SECRET", str(row))
+
+    def test_off(self):
+        import studio as s
+        from unittest.mock import patch
+
+        with (
+            patch.object(s, "local", side_effect=AssertionError),
+            patch.object(s, "cloud", side_effect=AssertionError),
+            patch("codex_feed.collect", side_effect=AssertionError),
+        ):
+            data = s.snapshot(frozenset())
+            self.assertFalse(data["agents"])
+            self.assertEqual([r["status"] for r in data["sources"][:3]], ["off"] * 3)
+
     def test_feeds(self):
         import studio as s
 
@@ -22,10 +59,18 @@ class Check(unittest.TestCase):
                     ("old", "subagent", None, 1, None, "a"),
                 ],
             )
+            db.execute("alter table sessions add column title")
+            db.execute("update sessions set title='Design lounge' where id='a'")
+            db.execute(
+                "update sessions set title='Fix /Users/j/download api_key=SECRET' where id='b'"
+            )
             db.commit()
             db.close()
             rows = s.profile(home, "default", True, now)
             self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0].get("task"), "Design lounge")
+            self.assertNotIn("SECRET", str(rows))
+            self.assertNotIn("/Users", str(rows))
             self.assertEqual(rows[0]["state"], "working")
             self.assertEqual(rows[1]["parent"], rows[0]["id"])
             self.assertEqual(

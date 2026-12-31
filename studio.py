@@ -61,6 +61,58 @@ def alive(home):
         return set()
 
 
+from activity import clean, ACTIONS
+
+
+def project_hint(conn, sid, since):
+    # Only return a known repository basename. SQLite matches the path in the current turn;
+    # no command, output or arguments leave the database.
+    try:
+        candidates = []
+        for p in Path.home().iterdir():
+            if (
+                p.name
+                in {
+                    "Applications",
+                    "Documents",
+                    "Library",
+                    "Music",
+                    "Desktop",
+                    "Downloads",
+                    "Pictures",
+                    "Movies",
+                    "Public",
+                }
+                or p.name.startswith(".")
+                or p.is_symlink()
+            ):
+                continue
+            if (p / ".git").exists() and clean(p.name) == p.name:
+                candidates.append(p)
+            if len(candidates) >= 40:
+                break
+        if not candidates:
+            return ""
+        matches = ",".join(["(?,?)"] * (2 * len(candidates)))
+        values = [
+            v
+            for p in candidates
+            for path in (str(p), "~/" + p.name)
+            for v in (p.name, path)
+        ]
+        row = conn.execute(
+            f"""with projects(name,prefix) as (values {matches}),
+                calls as (select id,tool_calls from messages where session_id=? and role='assistant' and timestamp>=? and tool_calls is not null order by id desc limit 64)
+                select name from calls join projects on instr(calls.tool_calls,projects.prefix)>0
+                and substr(calls.tool_calls,instr(calls.tool_calls,projects.prefix)+length(projects.prefix),1) not glob '[a-zA-Z0-9._-]'
+                order by calls.id desc limit 1""",
+            values + [sid, since],
+        ).fetchone()
+        return row[0] if row else ""
+    except (sqlite3.Error, OSError):
+        return ""
+
+
 def profile(home, key, online, now):
     name = "Hermes" if key == "default" else key.replace("-", " ").title()
     try:
@@ -92,6 +144,30 @@ def profile(home, key, online, now):
               where ended_at is null and (turn_started_at is not null or last_activity_at>?) order by rowid""",
                 (now - 120,),
             ).fetchall()
+            titles = {}
+            actions = {}
+            for sid, _, start, last, _ in jobs:
+                try:
+                    titles[sid] = clean(
+                        conn.execute(
+                            "select title from sessions where id=?", (sid,)
+                        ).fetchone()[0]
+                    )
+                except sqlite3.Error:
+                    pass
+                try:
+                    if not titles.get(sid) or re.match(
+                        r"^Subagent[ :·#-]", titles[sid], re.I
+                    ):
+                        titles[sid] = project_hint(conn, sid, start or now - 120)
+                    call = conn.execute(
+                        "select tool_name from messages where session_id=? and role='tool' and timestamp>=? order by id desc limit 1",
+                        (sid, max(start or 0, now - 120)),
+                    ).fetchone()
+                    if call:
+                        actions[sid] = ACTIONS.get(call[0], "")
+                except sqlite3.Error:
+                    pass
             try:
                 leases = {
                     r[0]
@@ -114,6 +190,7 @@ def profile(home, key, online, now):
         return rows
     children = []
     turns = 0
+    focus = []
     for sid, src, start, last, parent in jobs:
         direct = bool(start and (sid in leases or start > now - 3600))
         recent = bool(last and last > now - 120)
@@ -121,6 +198,7 @@ def profile(home, key, online, now):
             children.append((sid, last or start, parent))
         elif direct or (src in ("kanban", "cron") and recent):
             turns += 1
+            focus.append((last or start or 0, sid, src))
     aggregate = bool(delegated and not children)
     if aggregate:
         children.extend((i, last, None) for i, last in delegated)
@@ -129,6 +207,20 @@ def profile(home, key, online, now):
             state="working",
             detail=f"{turns} active turn(s) · {len(children)} worker(s)",
         )
+    if focus:
+        _, sid, src = max(focus)
+        agent["task"] = (
+            titles.get(sid)
+            or actions.get(sid)
+            or {"cron": "Scheduled run", "kanban": "Board assignment"}.get(src)
+            or "Task title unavailable"
+        )
+        if titles.get(sid):
+            agent["action"] = actions.get(sid, "")
+        if turns > 1:
+            agent["task"] += f" (+{turns - 1} more)"
+    elif children:
+        agent["task"] = "Coordinating workers"
     keys = {
         sid: uid + ":" + hashlib.sha256(sid.encode()).hexdigest()[:16]
         for sid, _, _ in children
@@ -137,6 +229,8 @@ def profile(home, key, online, now):
         rows.append(
             dict(
                 id=keys[sid],
+                task=titles.get(sid) or actions.get(sid) or "Delegated work",
+                action=actions.get(sid, "") if titles.get(sid) else "",
                 parent=keys.get(parent, uid),
                 source="mac",
                 name=("Delegation " if aggregate else "Worker ") + str(n),
@@ -187,6 +281,8 @@ def cloud(folder, now):
         rows = packet["rows"]
         if abs(now - packet["at"]) > 22:
             for r in rows:
+                r.pop("task", None)
+                r.pop("action", None)
                 r.update(state="unknown", detail="Last known desk · relay paused")
             source.update(
                 status="offline",
@@ -211,36 +307,49 @@ def cloud(folder, now):
 
 lock = threading.Lock()
 cache = {}
-stamp = 0
+FEEDS = {"mac": "Hermes · Mac", "cloud": "Hermes Cloud", "codex": "Codex · Mac"}
 
 
-def snapshot():
-    global stamp, cache
+def snapshot(enabled=frozenset(FEEDS)):
     with lock:
-        if time.monotonic() - stamp < 2 and cache:
-            return cache
-        rows, mac = local()
-        more, remote = cloud(DATA, time.time())
-        rows.extend(more)
-        sources = [mac, remote]
-        try:
-            import codex_feed
-
-            extra, feeds = codex_feed.collect()
-            rows.extend(extra)
-            sources.extend(feeds)
-        except Exception as exc:
-            sources.append(
-                dict(
-                    id="codex",
-                    name="Codex",
-                    status="unavailable",
-                    detail="Collector unavailable: " + type(exc).__name__,
-                )
-            )
-        cache = dict(at=time.time(), agents=rows, sources=sources)
         stamp = time.monotonic()
-        return cache
+        if enabled in cache and stamp - cache[enabled][0] < 2:
+            return cache[enabled][1]
+        rows = []
+        sources = []
+        for key, name in FEEDS.items():
+            if key not in enabled:
+                sources.append(
+                    dict(
+                        id=key,
+                        name=name,
+                        status="off",
+                        detail="Paused in this browser.",
+                    )
+                )
+                continue
+            try:
+                if key == "codex":
+                    import codex_feed
+
+                    more, feeds = codex_feed.collect()
+                else:
+                    more, feed = local() if key == "mac" else cloud(DATA, time.time())
+                    feeds = [feed]
+                rows.extend(more)
+                sources.extend(feeds)
+            except Exception as exc:
+                sources.append(
+                    dict(
+                        id=key,
+                        name=name,
+                        status="unavailable",
+                        detail="Collector unavailable: " + type(exc).__name__,
+                    )
+                )
+        result = dict(at=time.time(), agents=rows, sources=sources)
+        cache[enabled] = (stamp, result)
+        return result
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -255,7 +364,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             if self.headers.get("X-Studio") != "1":
                 return self.send_error(403)
-            body = json.dumps(snapshot(), allow_nan=False).encode()
+            enabled = frozenset(
+                self.headers.get("X-Studio-Sources", ",".join(FEEDS)).split(",")
+            ).intersection(FEEDS)
+            body = json.dumps(snapshot(enabled), allow_nan=False).encode()
             mime = "application/json"
         elif path == "/":
             body = (ROOT / "dist/index.html").read_bytes()

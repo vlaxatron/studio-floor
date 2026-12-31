@@ -3,6 +3,7 @@
 from contextlib import closing
 import hashlib, os, re, sqlite3, time
 from pathlib import Path
+from activity import clean, ACTIONS
 
 
 def latest(home, stem):
@@ -76,6 +77,26 @@ def collect(home=None, now=None):
                 and (t.updated_at>? or h.started_at>?) group by t.id order by 6,t.id""",
                 (now - 3600, now - 3600),
             ).fetchall()
+            names = {}
+            recent = {}
+            for key, *_, started in rows:
+                try:
+                    names[key] = clean(
+                        con.execute(
+                            "select name from threads where id=?", (key,)
+                        ).fetchone()[0]
+                    )
+                except sqlite3.Error:
+                    pass
+                try:
+                    item = con.execute(
+                        """select i.item_type from hist.thread_items i join hist.thread_turns h using(thread_id,turn_id) where i.thread_id=? and h.started_at=? and h.status='inProgress' and i.item_type not in ('userMessage','reasoning') order by i.rollout_ordinal desc limit 1""",
+                        (key, started),
+                    ).fetchone()
+                    if item:
+                        recent[key] = ACTIONS.get(item[0], "")
+                except sqlite3.Error:
+                    pass
     except sqlite3.Error:
         info.update(
             status="partial",
@@ -125,9 +146,14 @@ def collect(home=None, now=None):
                 else "Worker " + str(1 + children[parent].index(key))
             )
             detail = "Local Codex subagent"
+        topic = names.get(key) or (
+            "Supporting: " + names[parent] if names.get(parent) else ""
+        )
         result.append(
             dict(
                 id=uid(key),
+                task=(topic or recent.get(key) or detail) if start else "",
+                action=recent.get(key, "") if topic and start else "",
                 name=name,
                 source="codex",
                 state=(

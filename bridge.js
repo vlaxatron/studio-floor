@@ -1,5 +1,18 @@
 import { host } from "@hermes/plugin-sdk";
 // Derived from the Office 3D multi-machine query. Only refresh while the Mac viewer requests it.
+function topic(row) {
+  const label = typeof row?.title === "string" ? row.title.trim() : "";
+  if (!label || /^(bot chat|new chat|untitled|new session)$/i.test(label))
+    return "";
+  return label
+    .split(
+      /\b(?:api[_ -]?key|token|password|secret|authorization|bearer|passphrase|credential|sk-[\w-]+)\b|[<{`]/i,
+    )[0]
+    .replace(/\S*(?:[/\\@=]|[a-zA-Z0-9_-]{25}|\d{6})\S*/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 88);
+}
 export default {
   id: "studio-floor",
   name: "Studio Floor relay",
@@ -84,7 +97,23 @@ export default {
                   : r.online
                     ? "idle"
                     : "offline";
+              const current = (list?.sessions || []).find(
+                (x) =>
+                  (x.profile || x.profile_name || "default") === profile &&
+                  x.source !== "subagent" &&
+                  x.ended_at == null &&
+                  Date.now() / 1000 -
+                    (x.last_active || x.last_activity_at || x.started_at) <
+                    120,
+              );
               rows.push({
+                task:
+                  state === "working"
+                    ? topic(current) ||
+                      (r?.delegated_sessions
+                        ? "Coordinating workers"
+                        : "Recent activity · no title")
+                    : "",
                 id,
                 name,
                 source: "cloud",
@@ -106,6 +135,7 @@ export default {
               );
               children.forEach((x, i) =>
                 rows.push({
+                  task: topic(x) || "Delegated work",
                   id: id + ":worker:" + i,
                   parent: id,
                   name: "Worker " + (i + 1),

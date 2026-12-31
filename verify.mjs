@@ -20,11 +20,15 @@ try {
   await p.goto("http://127.0.0.1:4178/");
   await p.waitForSelector(".desk");
   await p.waitForTimeout(1300);
-  console.log(
-    await p
-      .locator("body")
-      .innerText()
-      .then((x) => x.slice(0, 500)),
+  console.log("Live desks", await p.locator(".desk").count());
+  assert.equal(await p.locator(".person.working:not(:has(.task))").count(), 0);
+  assert.equal(
+    await p.locator('.desk.idle:not([data-zone="lounge"])').count(),
+    0,
+  );
+  assert.equal(
+    await p.locator('.desk.working:not([data-zone="work"])').count(),
+    0,
   );
   await p.screenshot({ path: process.env.TMPDIR + "/studio.png" });
   await p.emulateMedia({ reducedMotion: "reduce" });
@@ -36,7 +40,20 @@ try {
   await p.locator("#reset").click();
   await p.locator("#feeds").click();
   await p.waitForSelector("dialog[open]");
+  assert.equal(await p.locator("[role=switch]").count(), 3);
+  await p.locator("[data-feed=mac]").click();
+  await p.waitForSelector('.person[data-id^="mac:"]', { state: "detached" });
+  await p.reload();
+  await p.locator("#feeds").click();
+  await p.waitForSelector("[data-feed=mac][aria-checked=false]");
+  for (let key of ["cloud", "codex"])
+    await p.locator(`[data-feed=${key}]`).click();
+  await p.waitForSelector("#list .empty");
+  assert.equal(await p.locator(".desk").count(), 0);
+  for (let key of ["mac", "cloud", "codex"])
+    await p.locator(`[data-feed=${key}]`).click();
   await p.keyboard.press("Escape");
+  await p.waitForSelector(".desk");
   await p.setViewportSize({ width: 525, height: 800 });
   await p.waitForTimeout(700);
   await p.screenshot({ path: process.env.TMPDIR + "/narrow.png" });
@@ -50,6 +67,7 @@ try {
   assert.equal(await p.locator(".person:not(.working)").count(), 0);
   await p.locator('[data-filter="all"]').click();
   // Isolated load test, not displayed in the live viewer.
+  let moving = false;
   await p.route("**/api/status", (route) =>
     route.fulfill({
       json: {
@@ -58,7 +76,8 @@ try {
         agents: Array.from({ length: 20 }, (_, i) => ({
           id: "t" + i,
           name: "Desk " + i,
-          state: "idle",
+          state: i === 0 && moving ? "working" : "idle",
+          task: i === 0 && moving ? "Updating the map" : "",
           source: "mac",
           parent: null,
           detail: "",
@@ -68,8 +87,29 @@ try {
   );
   await p.locator("#refresh").click();
   await p.waitForSelector("#floors:not([hidden])", { timeout: 12500 });
+  await p.emulateMedia({ reducedMotion: "no-preference" });
+  for (const [state, zone] of [
+    [true, "work"],
+    [false, "lounge"],
+  ]) {
+    moving = state;
+    await p.locator("#refresh").click();
+    await p.waitForSelector(`.desk[data-id=t0][data-zone=${zone}]`);
+    await p.waitForTimeout(1200);
+    if (state)
+      assert.equal(
+        await p.locator(".person[data-id=t0] .task").innerText(),
+        "Updating the map",
+      );
+    else
+      assert.equal(
+        await p.locator(".person[data-id=t0] .task").innerText(),
+        "In the lounge",
+      );
+  }
+  await p.emulateMedia({ reducedMotion: "reduce" });
   await p.locator("#forward").click();
-  assert.equal(await p.locator(".desk").first().innerText(), "Desk 9");
+  assert.equal(await p.locator(".desk").first().innerText(), "Desk 6");
   await p.locator(".person").last().click();
   assert.equal(await p.locator(".desk.selected").innerText(), "Desk 19");
   assert.deepEqual(errors, []);
