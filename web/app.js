@@ -82,11 +82,29 @@ function layout() {
   $("#level").textContent = `${level + 1} / ${pages.length}`;
   view?.sync(pages[level], selection);
 }
+function updatePlace(id, label) {
+  for (const item of document.querySelectorAll(".person.idle"))
+    if (item.dataset.id === id) {
+      item.querySelector(".task").textContent = label;
+      item.title = label;
+    }
+  if (selection === id && $("#inspect .topic"))
+    $("#inspect .topic").textContent = label;
+}
 function work(r) {
   return r.state === "working"
     ? [r.task || "Task title unavailable", r.action].filter(Boolean).join(" · ")
     : r.state === "idle"
-      ? "In the lounge"
+      ? (() => {
+          const b = [...document.querySelectorAll(".desk.idle")].find(
+            (el) => el.dataset.id === r.id,
+          );
+          return b
+            ? b.dataset.motion === "walking"
+              ? "Walking to " + b.dataset.area.toLowerCase()
+              : b.dataset.area
+            : "On break";
+        })()
       : "";
 }
 function toggle(key) {
@@ -168,7 +186,13 @@ function renderSelection() {
   b.ariaLabel = "Close details";
   icon(b, "close");
   b.onclick = () => pick(null);
-  h.append(el("strong", "", r.name), b);
+  h.append(el("strong", "", r.name));
+  if (r.state === "idle" && view) {
+    const go = el("button", "visit", "Walk somewhere else");
+    go.onclick = () => view.wander(r.id);
+    h.append(go);
+  }
+  h.append(b);
   const parent = data.agents.find((a) => a.id === r.parent);
   panel.replaceChildren(
     h,
@@ -315,7 +339,7 @@ async function init() {
   clock();
   setInterval(clock, 1000);
   try {
-    view = await studio($("#viewport"), $("#badges"), pick);
+    view = await studio($("#viewport"), $("#badges"), pick, updatePlace);
     light();
   } catch (e) {
     console.error(e);

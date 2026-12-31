@@ -6,3 +6,10 @@ __pycache__/
 node_modules/
 dist/
 *.log
+.env*
+*.db*
+*.sqlite*
+cloud.json
+viewer.txt
+/studio.png
+/narrow.png

@@ -1,3 +1,22 @@
+import {
+  areas,
+  rowZ,
+  spots,
+  desk,
+  route,
+  redirect,
+  advance,
+  nextStop,
+  passingOffsets,
+} from "./walk.mjs";
+import gl4 from "../models/kitchenCoffeeMachine.glb";
+import gl5 from "../models/books.glb";
+import gl6 from "../models/lampRoundTable.glb";
+import gl7 from "../models/radio.glb";
+import gl8 from "../models/plantSmall3.glb";
+import gl9 from "../models/stoolBar.glb";
+import gl10 from "../models/televisionVintage.glb";
+import gl11 from "../models/speakerSmall.glb";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -6,7 +25,7 @@ import plant from "../models/pottedPlant.glb";
 import sprout from "../models/plantSmall1.glb";
 import sofa from "../models/loungeDesignSofa.glb";
 import shelves from "../models/bookcaseOpen.glb";
-export async function studio(container, badges, pick) {
+export async function studio(container, badges, pick, updatePlace) {
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-9, 9, 7, -7, 0.1, 200),
     ren = new T.WebGLRenderer({ alpha: true, antialias: true });
@@ -43,7 +62,20 @@ export async function studio(container, badges, pick) {
   scene.add(sky, sun, rim);
   const loader = new GLTFLoader(),
     models = await Promise.all(
-      [plant, sprout, sofa, shelves].map(
+      [
+        plant,
+        sprout,
+        sofa,
+        shelves,
+        gl4,
+        gl5,
+        gl6,
+        gl7,
+        gl8,
+        gl9,
+        gl10,
+        gl11,
+      ].map(
         async (str) =>
           (
             await loader.parseAsync(
@@ -126,6 +158,11 @@ export async function studio(container, badges, pick) {
             plant: "#44996c",
             carpetBlue: rust,
             metal: ink,
+            metalMedium: "#688489",
+            metalDark: "#273441",
+            carpet: "#da8348",
+            carpetDarker: "#ef7454",
+            lamp: "!#ffce7a",
           }[m.material.name] || cream,
         );
       }
@@ -266,21 +303,90 @@ export async function studio(container, badges, pick) {
     panes.forEach((p, i) => (p.material = windows[+n + 2 * i]));
     dirty = true;
   }
-  const loungeSign = new T.MeshBasicMaterial({
-    map: texture((c) => {
-      c.fillStyle = "#174e4b";
-      c.fillRect(0, 0, 512, 256);
-      c.fillStyle = "#fff4d9";
-      c.font = "bold 74px Helvetica";
-      c.textAlign = "center";
-      c.fillText("LOUNGE", 256, 182);
-      c.fillStyle = "#ffc675";
-      c.beginPath();
-      c.arc(256, 78, 37, Math.PI, 2 * Math.PI);
-      c.fill();
-      c.fillRect(216, 88, 80, 7);
-    }),
-  });
+  const signs = areas.map(
+    (label, i) =>
+      new T.MeshBasicMaterial({
+        map: texture((c) => {
+          c.fillStyle = ["#ad4e2f", "#185953", "#49406e"][i];
+          c.fillRect(0, 0, 512, 256);
+          c.fillStyle = "#fff8df";
+          c.textAlign = "center";
+          c.font = "bold 82px Helvetica";
+          if (i === 1) {
+            c.font = "bold 70px Helvetica";
+            c.fillText("READING", 256, 112);
+            c.fillText("NOOK", 256, 191);
+          } else {
+            c.fillText(label.toUpperCase(), 256, 162);
+            c.fillRect(185, 194, 142, 7);
+          }
+        }),
+      }),
+  );
+  function recreation() {
+    // The strip in front of each bay stays clear as a cross-aisle.
+    for (let i = 0; i < 3; i++) {
+      const z = rowZ(i),
+        g = group(floor, -4.6, 0.05, z),
+        colors = ["#db9562", "#4b9889", "#8881bf"];
+      box(g, 0, 0.012, 0, 7, 0.04, 3.05, cream, 0.018);
+      box(g, 0, 0.038, 0, 6.84, 0.02, 2.89, colors[i]);
+      const wall = group(floor, -8.32, 2.62, z - 0.12);
+      wall.rotation.y = Math.PI / 2;
+      box(wall, 0, 0, 0, 3, 1.47, 0.08, cream, 0.04);
+      print(wall, 0, 0, 0.047, 2.87, 1.37, signs[i]);
+    }
+    // Coffee cart, brass foot rail and two stools.
+    const bar = group(floor, -4.85, 0.1, rowZ(0) - 1.02);
+    box(bar, 0, 0.52, 0, 4.8, 1.03, 0.84, ink, 0.06);
+    for (let k = -13; k <= 13; k++)
+      box(bar, k * 0.17, 0.55, 0.445, 0.1, 0.86, 0.08, oak);
+    box(bar, 0, 1.1, 0, 5.03, 0.15, 1.04, cream, 0.07);
+    asset(bar, 4, -1.48, 1.18, 0, 1.16);
+    asset(bar, 7, 1.48, 1.18, 0, 0.75);
+    asset(bar, 8, 0.56, 1.18, 0, 0.6);
+    for (let j = 0; j < 3; j++)
+      cyl(bar, -0.6 + j * 0.28, 1.31, 0.1, 0.11, 0.26, [cream, rust, mint][j]);
+    for (let i of [0, 3]) asset(floor, 9, spots[i].x, 0.1, spots[i].z, 0.77);
+    // A bookshelf with a lamp and side table between the reading seats.
+    const library = group(floor, -7.68, 0.1, rowZ(1));
+    library.rotation.y = Math.PI / 2;
+    asset(library, 3, 0, 0, 0, 1.96);
+    for (let k = 0; k < 3; k++) asset(library, 5, 0, 0.1 + k * 0.53, 0.2, 0.33);
+    const table = group(floor, -4.8, 0.1, rowZ(1));
+    cyl(table, 0, 0.42, 0, 0.26, 0.84, ink);
+    cyl(table, 0, 0.86, 0, 0.43, 0.12, oak);
+    asset(table, 6, 0, 0.92, 0, 0.81);
+    // Two original arcade cabinets with illuminated pixel constellations.
+    for (let i = 0; i < 2; i++) {
+      const cab = group(floor, spots[2 + 3 * i].x, 0.1, rowZ(2) - 0.96),
+        accent = i ? "#f3963f" : "#65d5ca";
+      box(cab, 0, 0.68, 0, 1.53, 1.34, 0.85, ink, 0.06);
+      box(cab, 0, 0.61, 0.44, 1.22, 0.84, 0.04, accent);
+      box(cab, 0, 1.85, 0, 1.59, 1.36, 0.78, ink, 0.09);
+      box(cab, 0, 1.85, 0.409, 1.29, 0.9, 0.05, "!#182045");
+      for (let k = 0; k < 10; k++)
+        box(
+          cab,
+          Math.sin(k * 7.4 + i) * 0.51,
+          1.86 + Math.cos(k * 4) * 0.3,
+          0.45,
+          0.095,
+          0.09,
+          0.02,
+          k % 3 ? "!" + accent : "!#ffec87",
+        );
+      box(cab, 0, 2.49, 0.08, 1.75, 0.29, 1, "!" + accent, 0.06);
+      box(cab, 0, 1.19, 0.45, 1.72, 0.15, 0.59, oak, 0.05);
+      ball(cab, -0.38, 1.36, 0.54, 0.105, rust);
+      cyl(cab, 0.36, 1.28, 0.58, 0.11, 0.08, mint);
+    }
+    const media = group(floor, -7.65, 0.1, rowZ(2) - 0.22);
+    media.rotation.y = 0.8;
+    box(media, 0, 0.34, 0, 1.04, 0.68, 0.85, oak, 0.05);
+    asset(media, 10, 0, 0.68, 0, 0.84);
+    asset(floor, 11, -7.68, 0.1, rowZ(2) + 0.64, 0.62);
+  }
   function architecture(rows) {
     depth = 11.6 + Math.max(0, rows - 2) * 3.95;
     span = 17;
@@ -333,69 +439,8 @@ export async function studio(container, badges, pick) {
     asset(floor, 2, 0, 0.05, z + 0.99, 3.05);
     asset(floor, 0, 1.98, 0.04, z + 0.86, 1.69);
     asset(floor, 0, -2.05, 0.04, z + 0.87, 1.32);
-    // Rest area: woven rug, brass edge, slatted planter and a low reading table.
-    warm.position.set(-4, 3.8, 0);
-    const length = depth - 3.45;
-    box(floor, -4.27, 0.055, 0.78, 6.58, 0.038, length, "#285d5b", 0.018);
-    box(floor, -4.27, 0.078, 0.78, 6.34, 0.017, length - 0.24, "#f3cc92");
-    box(floor, -4.27, 0.09, 0.78, 6.22, 0.017, length - 0.36, "#6aa59a");
-    for (let edge of [-1, 1])
-      for (let i = 0; i < 32; i++)
-        box(
-          floor,
-          -7.32 + i * 0.195,
-          0.052,
-          0.78 + edge * (length / 2 + 0.075),
-          0.085,
-          0.022,
-          0.18,
-          "#efdabe",
-        );
-    for (let side of [-1, 1]) {
-      const z1 = side * (depth / 2 - 3.5) + 0.8;
-      box(floor, -0.6, 0.37, z1, 0.58, 0.68, 2.18, oak, 0.08);
-      box(floor, -0.6, 0.72, z1, 0.5, 0.05, 2.06, ink);
-      for (let j = -1; j <= 1; j++)
-        asset(floor, 1, -0.6, 0.65, z1 + j * 0.68, 0.85 + (j === 0 ? 0.32 : 0));
-    }
-    for (let i = 0; i < rows - 1; i++) {
-      const table = group(floor, -4.32, 0.105, z + 5.9 + i * 3.95);
-      ao(table, 0, 0.005, 0, 2.4, 1.7);
-      cyl(table, 0, 0.23, 0, 0.39, 0.44, ink);
-      cyl(table, 0, 0.49, 0, 0.85, 0.12, oak);
-      box(table, 0.18, 0.58, 0.17, 0.63, 0.065, 0.44, cream).rotation.y = 0.3;
-      box(table, 0.2, 0.64, 0.14, 0.54, 0.066, 0.38, rust).rotation.y = 0.1;
-      asset(table, 1, -0.39, 0.55, -0.17, 0.52);
-    }
-    const lamp = group(floor, -7.55, 0.05, z + 1);
-    cyl(lamp, 0, 0.05, 0, 0.35, 0.1, ink);
-    cyl(lamp, 0, 1.18, 0, 0.042, 2.36, ink);
-    cyl(lamp, 0, 2.25, 0, 0.47, 0.62, "!#ffcf79");
-    cyl(lamp, 0, 2.57, 0, 0.49, 0.05, oak);
-
-    for (let i = 0; i < 2; i++) {
-      let wall = group(floor, x + 0.24, 0, z + 2.4 + i * (depth - 5.65));
-      wall.rotation.y = Math.PI / 2;
-      if (!i) {
-        box(wall, 0, 2.54, 0.02, 3.21, 1.63, 0.12, cream, 0.04);
-        print(wall, 0, 2.54, 0.09, 3.08, 1.51, loungeSign);
-      } else {
-        asset(wall, 3, 0, 0.04, 0.47, 2.45);
-        for (let j = 0; j < 3; j++)
-          for (let k = 0; k < 6; k++)
-            box(
-              wall,
-              k * 0.158 - 0.38,
-              0.45 + j * 0.59,
-              0.54,
-              0.135,
-              0.32 + 0.06 * (k % 3),
-              0.28,
-              [cream, rust, ink, mint][(k + j) % 4],
-            );
-        asset(wall, 1, 0, 2.5, 0.45, 0.62);
-      }
-    }
+    warm.position.set(-4, 3.9, 0);
+    recreation();
     for (let side of [-1, 1]) {
       let px = side * 7.77;
       asset(floor, 0, px, 0.04, depth / 2 - 0.75, side === 1 ? 1.95 : 1.46);
@@ -413,13 +458,15 @@ export async function studio(container, badges, pick) {
       box(g, 0.06, 1.29, 0, 0.48, 0.09, 0.38, rust);
     }
   }
-  function station(row, index, x, z) {
+  function station(row, index, x, z, goal) {
     const g = group(floor, x, 0.04, z),
       color = row?.color || mint;
-    const resting = row?.state === "idle";
+    const resting = goal?.area !== "Workspace";
     let screen, rug;
     g.userData.id = row?.id;
-    if (resting) {
+    if (resting && (goal.area !== areas[1] || !goal.seated)) {
+      rug = cyl(g, 0, 0.068, 0, 0.57, 0.014, "#f7c986");
+    } else if (resting) {
       g.position.y = 0.11;
       g.rotation.y = x < -4.5 ? 0.38 : -0.18;
       ao(g, 0, 0.015, 0, 2.72, 2.5);
@@ -451,7 +498,8 @@ export async function studio(container, badges, pick) {
       box(monitor, 0, 0.21, 0, 0.105, 0.42, 0.082, ink);
       box(monitor, 0, 0.57, 0, 1.1, 0.71, 0.123, ink, 0.052);
       screen = print(monitor, 0, 0.57, 0.066, 1.01, 0.6, screens[0]);
-      asset(g, 1, -0.95, 1.02, 0.58, 0.43);
+      const deco = [1, 5, 8, 6, 11, 7][Number(goal.id.slice(4))];
+      asset(g, deco, -0.95, 1.02, 0.48, deco === 6 ? 0.65 : 0.39);
       cyl(g, 0.93, 1.16, 0.28, 0.117, 0.286, color);
       cyl(g, 0.93, 1.307, 0.28, 0.093, 0.012, "#704130");
       cyl(g, 0.93, 1.314, 0.28, 0.063, 0.01, "#ba8554");
@@ -460,25 +508,61 @@ export async function studio(container, badges, pick) {
       box(g, 0, 1.12, -0.92, 0.97, 0.93, 0.2, ink, 0.09);
     }
     if (!row || !row.id) return;
-    const bot = group(
-      g,
-      resting ? 0 : -0.23,
-      resting ? 0.84 : 0.81,
-      resting ? 0 : -0.5,
-    );
-    if (resting) {
-      for (let side of [-1, 1])
-        box(bot, side * 0.245, 0.1, 0.5, 0.31, 0.25, 0.59, ink, 0.1);
-      cyl(bot, 0.44, 0.49, 0.55, 0.14, 0.27, cream);
-      cyl(bot, 0.44, 0.63, 0.55, 0.11, 0.015, "#744224");
+    const bot = group(floor, goal.x, goal.y, goal.z);
+    bot.userData.id = row.id;
+    bot.rotation.y = goal.yaw;
+    const feet = [];
+    for (let side of [-1, 1]) {
+      const leg = group(bot, side * 0.214, 0.08, 0);
+      box(leg, 0, -0.26, 0, 0.21, 0.51, 0.225, ink, 0.085);
+      box(leg, 0, -0.535, 0.08, 0.325, 0.22, 0.45, cream, 0.085);
+      box(leg, 0, -0.64, 0.08, 0.31, 0.055, 0.42, color, 0.02);
+      feet.push(leg);
     }
-
-    bot.rotation.y = resting ? 0.13 : 0.34;
+    const prop = group(bot, 0, 0, 0);
+    if (goal.area === areas[0]) {
+      cyl(prop, 0.44, 0.49, 0.55, 0.14, 0.27, cream);
+      cyl(prop, 0.44, 0.63, 0.55, 0.11, 0.015, "#744224");
+    }
+    if (goal.area === areas[1]) {
+      for (let side of [-1, 1]) {
+        const page = group(prop, side * 0.19, 0.43, 0.57);
+        page.rotation.z = side * 0.31;
+        page.rotation.x = 0.34;
+        box(page, 0, 0, 0, 0.4, 0.06, 0.44, rust);
+        box(page, 0, 0.049, 0, 0.39, 0.04, 0.43, cream);
+      }
+    }
+    if (goal.area === areas[2]) {
+      box(prop, 0, 0.37, 0.6, 0.8, 0.17, 0.23, ink, 0.075);
+      for (let i of [-1, 1])
+        ball(prop, i * 0.23, 0.47, 0.61, 0.058, i === 1 ? mint : rust);
+    }
+    const contact = ao(floor, goal.x, 0.119, goal.z, 1.24, 0.9);
+    contact.visible = false;
     box(bot, 0, 0.365, 0, 0.77, 0.74, 0.62, color, 0.2);
     box(bot, 0, 0.36, 0.316, 0.26, 0.114, 0.025, cream, 0.01);
     const head = group(bot, 0, 1.04, 0);
     box(head, 0, 0, 0, 1.14, 0.9, 0.87, cream, 0.207);
     box(head, 0, -0.01, 0.276, 1.06, 0.68, 0.39, ink, 0.18);
+    if (row.source === "cloud") {
+      box(head, 0, 0.42, 0, 1.22, 0.12, 0.88, color, 0.055);
+      box(head, 0, 0.4, 0.43, 0.97, 0.08, 0.4, color, 0.04);
+    }
+    if (row.source === "codex") {
+      for (const sign of [-1, 1])
+        box(
+          head,
+          sign * 0.51,
+          0.44,
+          0.02,
+          0.19,
+          0.39,
+          0.24,
+          color,
+          0.07,
+        ).rotation.z = -sign * 0.27;
+    }
     const eyes = [],
       arms = [];
     for (let i of [-1, 1]) {
@@ -517,7 +601,10 @@ export async function studio(container, badges, pick) {
       z - (resting ? 0 : 0.45),
     );
     return {
-      home: bot.position.clone(),
+      feet,
+      prop,
+      contact,
+      goal,
       g,
       bot,
       head,
@@ -595,53 +682,100 @@ export async function studio(container, badges, pick) {
       );
     dirty = true;
   }
-  function sync(rows, id) {
+  let nextTrip = 0,
+    turn = 0;
+  function place(u) {
+    const walking = !!u.walk;
+    u.badge.dataset.motion = walking ? "walking" : "resting";
+    u.badge.dataset.area = u.goal.area;
+    const label = walking
+      ? "Walking to " + u.goal.area.toLowerCase()
+      : u.goal.area;
+    u.badge.title =
+      u.row.name +
+      " · " +
+      (u.row.state === "idle" ? label : u.row.task || u.row.state);
+    u.badge.setAttribute("aria-label", u.badge.title);
+    if (u.row.state === "idle") updatePlace(u.row.id, label);
+  }
+  function sync(rows, id, change = null) {
     const next = JSON.stringify(
       rows.map((r) => [r.id, r.state === "idle", r.color]),
     );
-    if (next !== key) {
+    if (next !== key || change) {
       key = next;
-      const before = new Map(
-        units.map((u) => [
-          u.row.id,
-          {
-            pos: u.bot.getWorldPosition(new T.Vector3()),
-            idle: u.badge.dataset.zone === "lounge",
-          },
-        ]),
-      );
-      if (floor) scene.remove(floor);
-      floor = group(scene);
+      const before = new Map(units.map((u) => [u.row.id, u]));
+      // The shell and imported furniture live for the viewer's lifetime.
+      // Per-roster meshes share cached geometry/materials with the next group.
+      if (!floor) {
+        floor = group(scene);
+        architecture(3);
+        floor = group(scene);
+      } else floor.clear();
       badges.replaceChildren();
-      panes = [];
-      const resting = rows.filter((r) => r.state === "idle").length,
-        work = rows.length - resting;
-      const lines = Math.max(2, Math.ceil(Math.max(resting, work) / 2));
-      architecture(lines);
-      let desk = 0,
-        seat = 0;
-      function position(lounge, n) {
-        return [
-          (lounge ? -5.81 : 1.86) + (n % 2) * (lounge ? 3.01 : 4.21),
-          -depth / 2 + 3.88 + Math.floor(n / 2) * 3.95,
-        ];
+      const goals = new Map(),
+        taken = new Set();
+      function reserve(row, goal) {
+        goals.set(row.id, goal);
+        taken.add(goal.id);
+      }
+      for (const r of rows) {
+        const old = before.get(r.id);
+        if (change?.id === r.id) reserve(r, change.to);
+        else if (
+          old &&
+          (old.goal.area !== "Workspace") === (r.state === "idle")
+        )
+          reserve(r, old.goal);
+      }
+      const desks = Array.from({ length: 6 }, (_, i) => desk(i));
+      for (const r of rows)
+        if (!goals.has(r.id))
+          reserve(
+            r,
+            (r.state === "idle" ? spots : desks).find(
+              (pos) => !taken.has(pos.id),
+            ),
+          );
+      function furnish(r, i, to) {
+        const work = to.area === "Workspace";
+        return station(
+          r,
+          i,
+          to.x + (work ? 0.23 : 0),
+          to.z + (work ? 0.54 : 0),
+          to,
+        );
       }
       units = rows.map((r, i) => {
-        const lounge = r.state === "idle",
-          pos = position(lounge, lounge ? seat++ : desk++),
-          u = station(r, i, ...pos);
-        const old = before.get(r.id);
-        if (old && old.idle !== lounge && !reduce.matches) {
-          u.from = u.g.worldToLocal(old.pos);
-          u.start = performance.now();
+        const goal = goals.get(r.id),
+          u = furnish(r, i, goal),
+          old = before.get(r.id);
+        if (
+          old &&
+          !reduce.matches &&
+          r.state !== "offline" &&
+          old.row.state !== "offline"
+        ) {
+          if (old.goal.id === goal.id) u.walk = old.walk;
+          else
+            u.walk = old.walk
+              ? redirect(old.walk, goal)
+              : route(old.goal, goal);
         }
         return u;
       });
-      for (let n = desk; n < Math.max(2, desk + (desk % 2)); n++)
-        station(null, n, ...position(false, n));
-      for (let n = seat; n < Math.max(2, seat + (seat % 2)); n++)
-        station({ state: "idle", color: mint }, n, ...position(true, n));
+      for (const d of desks.slice(
+        0,
+        rows.filter((r) => r.state !== "idle").length > 4 ? 6 : 4,
+      ))
+        if (!taken.has(d.id)) furnish(null, 0, d);
+      for (const s of spots.filter(
+        (pos) => pos.area === areas[1] && pos.seated,
+      ))
+        if (!taken.has(s.id)) furnish(null, 0, s);
       resize();
+      if (!nextTrip) nextTrip = performance.now() + 4600;
     }
     units.forEach((u, i) => {
       const r = (u.row = rows[i]);
@@ -650,17 +784,22 @@ export async function studio(container, badges, pick) {
       u.bot.visible = r.state !== "offline";
       u.badge.className = "desk " + r.state + (r.id === id ? " selected" : "");
       u.badge.lastChild.textContent = r.name;
-      u.badge.title =
-        r.name +
-        " · " +
-        (r.state === "working"
-          ? r.task || r.state
-          : r.state === "idle"
-            ? "In the lounge"
-            : r.state);
-      u.badge.setAttribute("aria-label", u.badge.title);
+      place(u);
     });
     select(id);
+  }
+  function wander(id) {
+    const idle = units.filter((u) => u.row.state === "idle" && !u.walk);
+    const u = id ? idle.find((u) => u.row.id === id) : idle[turn % idle.length];
+    if (!u) return;
+    const to = nextStop(u.goal, new Set(units.map((v) => v.goal.id)), turn++);
+    if (to)
+      sync(
+        units.map((v) => v.row),
+        selected,
+        { id: u.row.id, to },
+      );
+    nextTrip = performance.now() + 11000 + Math.random() * 5000;
   }
   const ray = new T.Raycaster(),
     v = new T.Vector3();
@@ -681,7 +820,7 @@ export async function studio(container, badges, pick) {
       cam,
     );
     let obj = ray.intersectObjects(
-      units.map((u) => u.g),
+      units.flatMap((u) => [u.g, u.bot]),
       true,
     )[0]?.object;
     while (obj && !obj.userData.id) obj = obj.parent;
@@ -699,29 +838,69 @@ export async function studio(container, badges, pick) {
         ms - prev < (units.some((u) => u.row.state === "working") ? 49 : 110))
     )
       return;
+    const dt = prev ? Math.min(0.12, (ms - prev) / 1000) : 0;
     prev = ms;
+    if (
+      !reduce.matches &&
+      ms >= nextTrip &&
+      units.some((u) => u.row.state === "idle") &&
+      !units.some((u) => u.walk)
+    )
+      wander();
     const t = reduce.matches ? 0 : ms * 0.001;
     for (const u of units) {
       const k = t + u.index * 2.8,
         busy = u.row.state === "working";
-      if (u.from) {
-        const p = reduce.matches
-            ? 1
-            : Math.min(1, Math.max(0, (ms - u.start) / 1050)),
-          ease = p * p * (3 - 2 * p);
-        u.bot.position.lerpVectors(u.from, u.home, ease);
-        u.bot.position.y += 1.45 * Math.sin(p * Math.PI);
-        if (p === 1) u.from = null;
+      if (u.walk) {
+        const w = advance(u.walk, dt);
+        if (!w.path.length || reduce.matches) {
+          u.walk = null;
+          place(u);
+        }
         dirty = true;
       }
+      const w = u.walk || u.goal,
+        step = u.walk ? Math.sin(w.stride) : 0;
+      u.bot.position.set(w.x, w.y, w.z);
+      u.bot.rotation.y = w.yaw;
+      u.contact.visible = !!u.walk;
+      u.contact.position.set(w.x, 0.119, w.z);
+      u.prop.visible = !u.walk;
+      u.feet.forEach((leg, j) => {
+        const phase = step * (j ? 1 : -1);
+        leg.rotation.x = u.walk ? phase * 0.69 : u.goal.seated ? -1.18 : 0;
+        leg.position.y = 0.08 + Math.max(0, phase) * 0.08;
+      });
       u.head.position.y = 1.04 + Math.sin(k * (busy ? 5 : 1.8)) * 0.03;
       u.head.rotation.y = u.row.id === selected ? 0.28 : 0.15 * Math.sin(k);
-      u.head.rotation.x = busy ? 0.105 + 0.06 * Math.sin(k * 6) : 0;
+      u.head.rotation.x =
+        !u.walk && busy
+          ? 0.105 + 0.06 * Math.sin(k * 6)
+          : !u.walk && u.goal.area === areas[1]
+            ? 0.24
+            : 0;
       u.eyes.forEach((m) => (m.scale.y = k % 5.1 < 0.15 ? 0.12 : 1));
       u.arms.forEach(
         (a, j) =>
-          (a.rotation.x = busy ? 0.12 + Math.sin(k * 13 + j * 3) * 0.24 : 0.19),
+          (a.rotation.x = u.walk
+            ? 0.91 + step * (j ? -0.61 : 0.61)
+            : busy
+              ? 0.12 + Math.sin(k * 13 + j * 3) * 0.24
+              : u.goal.area === areas[2]
+                ? 0.18 + 0.12 * Math.sin(k * 7 + j)
+                : 0.19),
       );
+    }
+    if (units.some((u) => u.walk)) {
+      const offsets = passingOffsets(units.map((u) => u.walk));
+      units.forEach((u, i) => {
+        if (!u.walk) return;
+        const delta = offsets[i];
+        u.bot.position.x += delta.x;
+        u.bot.position.z += delta.z;
+        u.contact.position.x = u.bot.position.x;
+        u.contact.position.z = u.bot.position.z;
+      });
     }
     // Reuse the shadow atlas between layout/status changes.
     ren.shadowMap.autoUpdate = false;
@@ -730,11 +909,9 @@ export async function studio(container, badges, pick) {
     if (dirty) {
       const used = [];
       for (const u of units) {
-        if (u.from) {
-          u.bot.getWorldPosition(v);
-          v.y += 2.1;
-          v.project(cam);
-        } else v.copy(u.point).project(cam);
+        v.copy(u.bot.position);
+        v.y += 2.04;
+        v.project(cam);
         const b = u.badge,
           w = b.offsetWidth,
           h = b.offsetHeight;
@@ -760,5 +937,5 @@ export async function studio(container, badges, pick) {
     }
   }
   requestAnimationFrame(draw);
-  return { light, select, sync, move };
+  return { light, select, sync, move, wander };
 }

@@ -87,6 +87,14 @@ try {
   );
   await p.locator("#refresh").click();
   await p.waitForSelector("#floors:not([hidden])", { timeout: 12500 });
+  assert.equal(
+    new Set(
+      await p
+        .locator(".desk.idle")
+        .evaluateAll((nodes) => nodes.map((n) => n.dataset.area)),
+    ).size,
+    3,
+  );
   await p.emulateMedia({ reducedMotion: "no-preference" });
   for (const [state, zone] of [
     [true, "work"],
@@ -95,16 +103,17 @@ try {
     moving = state;
     await p.locator("#refresh").click();
     await p.waitForSelector(`.desk[data-id=t0][data-zone=${zone}]`);
-    await p.waitForTimeout(1200);
+    await p.waitForSelector(".desk[data-id=t0][data-motion=walking]");
+    await p.waitForSelector(".desk[data-id=t0][data-motion=resting]");
     if (state)
       assert.equal(
         await p.locator(".person[data-id=t0] .task").innerText(),
         "Updating the map",
       );
     else
-      assert.equal(
+      assert.match(
         await p.locator(".person[data-id=t0] .task").innerText(),
-        "In the lounge",
+        /Café|Arcade|Reading nook/,
       );
   }
   await p.emulateMedia({ reducedMotion: "reduce" });
@@ -112,6 +121,28 @@ try {
   assert.equal(await p.locator(".desk").first().innerText(), "Desk 6");
   await p.locator(".person").last().click();
   assert.equal(await p.locator(".desk.selected").innerText(), "Desk 19");
+  // A full work floor plus spillover must not reserve a seventh desk.
+  await p.unroute("**/api/status");
+  await p.route("**/api/status", (route) =>
+    route.fulfill({
+      json: {
+        at: Date.now() / 1000,
+        sources: [{ id: "mac", name: "Test", status: "live" }],
+        agents: Array.from({ length: 7 }, (_, i) => ({
+          id: "w" + i,
+          name: "Worker " + i,
+          state: "working",
+          source: "mac",
+        })),
+      },
+    }),
+  );
+  await p.locator("#refresh").click();
+  await p.waitForSelector(".person[data-id=w6]");
+  await p.locator(".person[data-id=w0]").click();
+  assert.equal(await p.locator(".desk.working").count(), 6);
+  await p.locator("#forward").click();
+  assert.equal(await p.locator(".desk.working").count(), 1);
   assert.deepEqual(errors, []);
 } finally {
   await b.close();

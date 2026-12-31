@@ -5,5 +5,14 @@
     "esbuild": "0.28.2",
     "playwright-core": "1.66.1",
     "three": "0.180.0"
+  },
+  "name": "studio-floor",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "python3 -m unittest test_studio test_codex_feed && node test_bridge.mjs && node test_walk.mjs",
+    "test:browser": "node demo.mjs",
+    "test:live": "node verify.mjs",
+    "screenshot": "node demo.mjs --capture"
   }
 }

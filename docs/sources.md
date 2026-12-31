@@ -1,0 +1,17 @@
+# Sources and privacy
+
+[Back to Studio Floor](../README.md)
+
+## What is counted
+
+- **Hermes on this Mac**: profile metadata, running gateway state, active turns, open worker sessions and active delegation fallback. An open worker needs activity within two minutes or a current turn. Turn markers older than one hour require an unexpired lease. The root defaults to `~/.hermes`; override with `STUDIO_HERMES_ROOT`.
+- **Hermes Cloud**: leave Hermes Desktop open and signed in. The `studio-floor` Desktop relay is optional. It uses connected cloud gateways, regardless of which one is selected. On a new Mac with Hermes Desktop, install `bridge.js` as `~/.hermes/desktop-plugins/studio-floor/plugin.js` and enable Studio Floor relay. Enable Office 3D on the remote gateway to get activity rather than a roster alone. This status is based on recent sessions, not a precise live-turn signal. Worker visibility depends on the remote session API (up to 100 recent records per connection). The cloud profile must expose child runs (`sessions.show_subagents`); a source filter would suppress them. The relay filters the recent-session list in Desktop and exports only status fields. When available, a delegation signal stands in for hidden individuals; it isn't a worker headcount. Reading status may wake a cloud gateway. Close or hide the viewer to let polling lapse after about 30 seconds. A stale packet becomes unknown after 22 seconds.
+- **Local Codex**: this Mac's ChatGPT app records Codex work in `~/.codex` (`CODEX_HOME` supported). The collector reads paginated thread metadata, in-progress turn state and spawn edges from SQLite, not chat contents. Multiple active threads get separate desks; numbers are display positions, not durable names. Workers are nested under their parent. No activity for an hour ages out an unfinished record. Older rollout-only versions, ordinary ChatGPT conversations and work confined to other devices are not monitored. This build of the CLI has no `cloud list` command. Remote control pairing is not an account-wide task inventory.
+
+## Activity labels
+
+The roster and inspector show a short active session title or Codex thread name, plus a recent tool category if one is available. A label is context, not a generated live summary. Local Codex uses `name`, not the `title` column which can contain the first prompt. Untitled Codex workers may inherit the parent topic. For generic Hermes sessions, SQLite can match a home-level Git project path in current-turn tool-call metadata; only a matching folder name and recent tool category are shown, never raw tool arguments. When neither a topic nor an action is available the viewer says so. The Desktop relay includes short, filtered active titles in its local packet. Titles can still contain personal information, so pause sensitive sources before screen sharing.
+
+## Privacy and dependencies
+
+Only loopback is bound. Local processes and other users of this Mac could still access status. No prompts, response bodies, project paths or credentials are served. The browser loads its code, models and fonts locally. The Desktop relay writes a status packet and reads a heartbeat in `~/Library/Application Support/Hermes/plugin-files/data/studio-floor/`. Disable the relay or remove its `plugin.js` to disconnect cloud status. To erase cached cloud labels, remove its `cloud.json` after disabling the relay. No changes to agent databases are required.

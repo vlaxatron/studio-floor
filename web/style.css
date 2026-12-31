@@ -661,3 +661,15 @@ dialog::backdrop {
     transition: none;
   }
 }
+#inspect .visit {
+  font-size: 12px;
+  color: var(--green);
+  background: var(--tint);
+  padding: 4px 9px;
+}
+#inspect .visit + button {
+  margin-left: 0;
+}
+.desk[data-motion="walking"] {
+  outline: 2px solid var(--green);
+}
