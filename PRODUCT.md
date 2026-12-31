@@ -1,0 +1,1 @@
+Studio Floor • Personal macOS monitor for Hermes and Codex work. On a second display or in a narrow browser pane, see who is active, locate workers and check missing feeds. Read only. No task instructions, chat bodies, paths, or keys on the dashboard. Assumptions: local single-user Mac, Hermes Desktop for remote access, no public deployment.

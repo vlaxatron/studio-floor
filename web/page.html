@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Studio Floor</title
+  ><link rel="icon" href="data:," /><style>
+    /*CSS*/
+  </style>
+  <body>
+    <header>
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M1 12 20 2l19 10-19 10zM1 18l19 10 19-10v6L20 34 1 24z"
+        />
+        <path fill="#f76a37" d="M20 28l19-10v6L20 34z" />
+      </svg>
+      <h1>Studio Floor</h1>
+      <span id="live">Connecting</span><time></time
+      ><button id="feeds" data-icon="signal">Sources</button
+      ><button
+        id="night"
+        data-icon="moon"
+        aria-label="Toggle evening light"
+      ></button>
+    </header>
+    <main>
+      <section id="room">
+        <div id="viewport"></div>
+        <div id="badges"></div>
+        <div id="top"><strong>Workspace</strong><span id="summary"></span></div>
+        <div id="floors" hidden>
+          <button id="back" aria-label="Previous floor">‹</button
+          ><span id="level"></span
+          ><button id="forward" aria-label="Next floor">›</button>
+        </div>
+        <div id="tools">
+          <button id="left" data-icon="undo" aria-label="Rotate left"></button
+          ><button id="reset" data-icon="fit" aria-label="Reset view"></button
+          ><button
+            id="right"
+            data-icon="redo"
+            aria-label="Rotate right"
+          ></button
+          ><i></i
+          ><button id="minus" data-icon="minus" aria-label="Zoom out"></button
+          ><button id="plus" data-icon="plus" aria-label="Zoom in"></button>
+        </div>
+        <button
+          id="labels"
+          data-icon="tag"
+          aria-label="Toggle desk names"
+          aria-pressed="true"
+        ></button>
+        <p id="hint">Drag to orbit · Scroll to zoom</p>
+        <p id="warn" hidden></p>
+      </section>
+      <aside>
+        <div class="heading">
+          <h2>Agents</h2>
+          <span id="count"></span
+          ><button
+            id="refresh"
+            data-icon="refresh"
+            aria-label="Refresh now"
+          ></button>
+        </div>
+        <nav>
+          <button aria-pressed="true" data-filter="all">All</button
+          ><button data-filter="working">Working</button
+          ><button data-filter="child">Subagents</button>
+        </nav>
+        <div id="list"></div>
+        <div id="inspect" hidden></div>
+        <footer><span id="sync"></span><span>3s poll</span></footer>
+      </aside>
+    </main>
+    <dialog>
+      <div class="heading">
+        <h2>Sources</h2>
+        <button
+          data-icon="close"
+          aria-label="Close"
+          onclick="this.closest('dialog').close()"
+        ></button>
+      </div>
+      <div id="details"></div>
+      <p>
+        Only this Mac can reach the viewer. A missing feed is not an idle agent.
+      </p>
+    </dialog>
+    <script>
+      /*JS*/
+    </script>
+  </body>
+</html>

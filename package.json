@@ -1,0 +1,9 @@
+{
+  "dependencies": {
+    "@fontsource-variable/manrope": "6.0.0",
+    "@fontsource/ibm-plex-mono": "6.0.2",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "three": "0.180.0"
+  }
+}

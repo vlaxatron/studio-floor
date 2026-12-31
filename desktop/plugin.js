@@ -41,6 +41,48 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 const OFFICE_PATH = '/office-3d'
 // The REST door follows the active backend, so cache and in-flight work must
 // follow its route and activation as well. Both consumers share this hook.
+// The SDK roster includes both machines. Keep UI keys separate from RPC routes.
+async function combinedOffice(ctx, active) {
+  const [roster, saved] = await Promise.all([
+    Promise.resolve().then(() => host.agents()).catch(() => null),
+    Promise.resolve().then(() => host.connections()).catch(() => []),
+  ])
+  const agents = roster?.agents || (Array.isArray(roster) ? roster : [])
+  const machines = new Map()
+  for (const c of [...(saved || []), ...(roster?.sources || []), ...agents]) {
+    const id = c.connectionId || c.id
+    const kind = c.connectionKind || c.kind
+    if (id && (kind === 'local' || kind === 'cloud')) machines.set(id, kind)
+  }
+  if (active && !machines.has(active)) machines.set(active, active === 'local' ? 'local' : 'remote')
+  if (!machines.size) return ctx.rest('/state')
+  const groups = await Promise.all([...machines].sort(([a],[b]) => Number(b === 'local') - Number(a === 'local')).map(async ([connectionId, kind]) => {
+    const local = kind === 'local'
+    const label = local ? 'Device' : kind === 'cloud' ? 'Cloud' : connectionId
+    const people = new Map(agents.filter(a => a.connectionId === connectionId && a.profile).map(a => [a.targetProfile || a.profile, a]))
+    let rows
+    try {
+      rows = await window.hermesDesktop.api({connectionId, profile:'default', passive: !local,
+        path:'/api/plugins/office-3d/state', timeoutMs:5000})
+    } catch {}
+    if (!Array.isArray(rows) && connectionId === active) {
+      try { rows = await ctx.rest('/state', {timeoutMs:5000}) } catch {}
+    }
+    const states = new Map((Array.isArray(rows) ? rows : []).filter(r => r?.profile).map(r => [r.profile,r]))
+    return [...new Set([...states.keys(), ...people.keys()])].map(id => {
+      const a = people.get(id), r = states.get(id)
+      const name = a?.profileMetadata?.title || r?.display_name || a?.profileMetadata?.display_name
+      const route = {connectionId, profile:a?.profile || id, targetProfile:id, mode:local ? 'local' : 'remote'}
+      return {...r, route, profile:local ? id : connectionId + '::' + id,
+        display_name:profileName({profile:id,display_name:name}) + ' · ' + label,
+        unavailable:!r}
+    })
+  }))
+  const entries = groups.flat()
+  if (!entries.length) throw new Error('No machine returned an office or agent roster.')
+  return entries
+}
+
 function useOfficeQuery(ctx, pollSeconds) {
   const connection = useValue(host.state.connectionId)
   const profile = useValue(host.state.profile)
@@ -51,7 +93,7 @@ function useOfficeQuery(ctx, pollSeconds) {
     queryKey: ['office-3d', 'state', connection, profile, epoch],
     queryFn: async () => {
       if (!current()) throw new Error('Office route changed')
-      const result = await ctx.rest('/state')
+      const result = typeof host.agents === 'function' ? await combinedOffice(ctx, connection) : await ctx.rest('/state')
       if (!current()) throw new Error('Office route changed')
       return result
     },
@@ -2172,7 +2214,7 @@ function OfficeSettingsPage({ ctx, prefs, update }) {
                     ? current.excludedProfileIds.filter((id) => id !== entry.profile)
                     : [...current.excludedProfileIds, entry.profile],
                 })),
-                children: entry.profile,
+                children: entry.route ? profileName(entry) : entry.profile,
               }, entry.profile)
             }),
           }),
@@ -2201,7 +2243,7 @@ function OfficeStatusChip({ ctx, prefs }) {
     if (!notifyOnChange) { seenRef.current = null; return }
     const next = new Map()
     for (const e of entries) {
-      if (e && e.profile) {
+      if (e && e.profile && !e.unavailable) {
         next.set(e.profile, e.busy ? 'busy' : e.online ? 'idle' : 'offline')
       }
     }
@@ -2252,6 +2294,7 @@ function profileOverview(entries) {
   const list = Array.isArray(entries) ? entries : []
   let working = 0, idle = 0, offline = 0
   for (const e of list) {
+    if (e.unavailable) continue
     if (!e.online) offline++
     else if (e.busy) working++
     else idle++
@@ -2261,7 +2304,7 @@ function profileOverview(entries) {
 
 function officeView(entries, hideOffline, selectedProfile, excludedProfileIds) {
   const all = enabledProfiles(entries, excludedProfileIds)
-  const visible = hideOffline ? all.filter((e) => e.online) : all
+  const visible = hideOffline ? all.filter((e) => e.online || e.unavailable) : all
   // Offline-only filtering retains selection; explicitly disabled profiles do not.
   const selected = all.find((e) => e.profile === selectedProfile) || null
   return { all, visible, selected, selectedIndex: selected ? visible.indexOf(selected) : -1 }
@@ -2287,7 +2330,7 @@ function OfficeOverview({ entries }) {
       }),
       jsx('p', {
         className: 'text-xs text-[var(--ui-text-tertiary)]',
-        children: 'Enabled profiles · Working = online with recent session activity · Idle = online, not working · Offline = not online.',
+        children: (entries.some(e => e.unavailable) ? 'Some desks have no live data and are excluded from status counts. ' : '') + 'Enabled profiles · Working = online with recent session activity · Idle = online, not working · Offline = not online.',
       }),
     ],
   })
@@ -2299,9 +2342,9 @@ function OfficeOverview({ entries }) {
 
 // Always-available door: a fresh chat draft in that profile (the app switches
 // the active backend for us).
-function openProfileChat(profile, label) {
+async function openProfileChat(profile, label) {
   try {
-    host.newChat(profile)
+    await host.newChat(profile)
   } catch (err) {
     host.notifyError(err, 'Could not open ' + label + "'s chat")
   }
@@ -2314,7 +2357,7 @@ function openProfileChat(profile, label) {
 // a rejected param) degrades to null rather than throwing.
 async function resolveLatestSession(profile) {
   try {
-    const res = await host.request('session.list', {
+    const res = typeof profile === 'object' ? await host.listPersistedSessions(profile, {profile:profile.targetProfile, limit:1}) : await host.request('session.list', {
       profile,
       limit: 1,
       scope: 'stored',
@@ -2329,7 +2372,7 @@ async function resolveLatestSession(profile) {
 }
 
 function openStoredSession(profile, sessionId) {
-  Promise.resolve(host.openSession(sessionId, { profile })).catch((err) =>
+  Promise.resolve(host.openSession(sessionId, typeof profile === 'object' ? {route:profile} : {profile})).catch((err) =>
     host.notifyError(err, 'Could not open that session'),
   )
 }
@@ -2354,7 +2397,7 @@ function OfficeMetric({ label, value, tone }) {
 
 function OfficeDetailPanel({ entry, onClose }) {
   const pcolor = profileColor(entry.profile) || '#888'
-  const state = entry.busy ? 'busy' : entry.online ? 'idle' : 'offline'
+  const state = entry.unavailable ? 'status unavailable' : entry.busy ? 'busy' : entry.online ? 'idle' : 'offline'
   const [sessionId, setSessionId] = useState(null)
 
   // Resolve the profile's newest session lazily, so "Open latest session" only
@@ -2362,7 +2405,7 @@ function OfficeDetailPanel({ entry, onClose }) {
   useEffect(() => {
     let cancelled = false
     setSessionId(null)
-    resolveLatestSession(entry.profile).then((id) => {
+    resolveLatestSession(entry.route || entry.profile).then((id) => {
       if (!cancelled) setSessionId(id)
     })
     return () => {
@@ -2417,7 +2460,7 @@ function OfficeDetailPanel({ entry, onClose }) {
           }),
         ],
       }),
-      jsx(OfficeMetric, { label: 'Sessions active in last 90s', value: String(entry.active_sessions | 0) }),
+      ...(entry.unavailable ? [] : [jsx(OfficeMetric, { label: 'Sessions active in last 90s', value: String(entry.active_sessions | 0) }),
       jsx(OfficeMetric, { label: 'Unended recorded sessions', value: String(entry.open_sessions | 0) }),
       jsx(OfficeMetric, { label: 'Gateway-reported agents', value: String(entry.active_agents | 0) }),
       jsx(OfficeMetric, { label: 'Recorded-session tokens', value: formatCompact(Number(entry.tokens_total) || 0) }),
@@ -2425,13 +2468,13 @@ function OfficeDetailPanel({ entry, onClose }) {
         label: 'Recorded-session cost',
         value: '$' + (Number(entry.cost_total) || 0).toFixed(2),
         tone: Number(entry.cost_total) > 0 ? '#ffd479' : undefined,
-      }),
+      })]),
       jsxs('div', {
         className: 'flex flex-wrap gap-2 pt-0.5',
         children: [
-          button('Open chat', () => openProfileChat(entry.profile, profileName(entry)), true),
+          button('Open chat', () => openProfileChat(entry.route || entry.profile, profileName(entry)), true),
           sessionId
-            ? button('Open latest session', () => openStoredSession(entry.profile, sessionId))
+            ? button('Open latest session', () => openStoredSession(entry.route || entry.profile, sessionId))
             : null,
         ],
       }),
@@ -2474,11 +2517,11 @@ function OfficeLeaderboard({ entries, selectedProfile, onSelect }) {
         }),
         jsx('span', {
           className: 'flex-1 min-w-0 truncate text-xs text-[var(--ui-text-secondary)]',
-          children: profileName(entry) + ' (' + entry.profile + ')',
+          children: entry.route ? profileName(entry) : profileName(entry) + ' (' + entry.profile + ')',
         }),
         jsx('span', {
           className: 'text-xs font-semibold tabular-nums text-[var(--ui-text-secondary)]',
-          children: metric === 'tokens'
+          children: entry.unavailable ? '—' : metric === 'tokens'
             ? formatCompact(Number(entry.tokens_total) || 0)
             : '$' + (Number(entry.cost_total) || 0).toFixed(2),
         }),
